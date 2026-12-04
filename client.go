@@ -1,6 +1,7 @@
 package tbapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
@@ -21,19 +22,49 @@ type defaultHttpClient struct {
 	client http.Client
 }
 
+// RedirectError is returned when Tabroom redirects with an ?err= message
+// (e.g. "You do not have access to that chapter").
+type RedirectError struct {
+	Location string
+	Message  string
+}
+
+func (e *RedirectError) Error() string {
+	return "tabroom: " + e.Message
+}
+
+// checkRedirect stops on redirects carrying an ?err= message instead of
+// following them, so callers fail fast rather than waiting on the target page.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if msg := req.URL.Query().Get("err"); msg != "" {
+		return &RedirectError{Location: req.URL.String(), Message: msg}
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
+}
+
 func newDefaultHttpClient(url url.URL) httpClient {
 	jar, _ := cookiejar.New(nil)
 	return &defaultHttpClient{
 		url: url,
 		client: http.Client{
-			Timeout: 30 * time.Second,
-			Jar:     jar,
+			Timeout:       30 * time.Second,
+			Jar:           jar,
+			CheckRedirect: checkRedirect,
 		},
 	}
 }
 
 func (h *defaultHttpClient) get(path string) (*http.Response, error) {
-	return h.client.Get(h.url.JoinPath(path).String())
+	ref, err := url.Parse(path)
+	if err != nil {
+		return nil, err
+	}
+	target := h.url.JoinPath(ref.Path)
+	target.RawQuery = ref.RawQuery
+	return h.client.Get(target.String())
 }
 
 func (h *defaultHttpClient) post(path string, contentType string, body string) (*http.Response, error) {
