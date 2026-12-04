@@ -2,6 +2,8 @@ package tbapi
 
 import (
 	"encoding/json"
+	"errors"
+	"html"
 	"io"
 	"log"
 	"net/url"
@@ -53,6 +55,26 @@ func (t *TabroomApi) GetTournamentData(tournamentId int) (*TournamentData, error
 	return &tabroomTournamentData, nil
 }
 
+func (t *TabroomApi) GetStudentData(studentId int) (*StudentData, error) {
+	if err := t.ensureAuthenticated(); err != nil {
+		return nil, err
+	}
+	params := url.Values{}
+	params.Add("student_id", strconv.Itoa(studentId))
+	params.Add("from", strconv.Itoa(studentId))
+
+	resp, err := t.client.get("/user/chapter/student_edit.mhtml?" + params.Encode())
+	if err != nil {
+		return nil, err
+	}
+	content, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return parseStudentData(string(content))
+}
+
 func parseTournaments(html string) ([]Tournament, error) {
 	otherRe := regexp.MustCompile(`(?is)<td[^>]*>\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\s*</td>.*?href="select\.mhtml\?tourn_id=([0-9]+)".*?>\s*([^<\s](?:[^<]*?[^<\s])?)\s*</a>`)
 
@@ -78,4 +100,40 @@ func parseTournaments(html string) ([]Tournament, error) {
 	}
 
 	return tournaments, nil
+}
+
+// inputValue returns the (HTML-unescaped) value of the <input> with the given name attribute.
+func inputValue(page string, name string) (string, bool) {
+	re := regexp.MustCompile(`(?is)<input[^>]*?name\s*=\s*"` + regexp.QuoteMeta(name) + `"[^>]*?value\s*=\s*"([^"]*)"`)
+	match := re.FindStringSubmatch(page)
+	if match == nil {
+		return "", false
+	}
+	return html.UnescapeString(match[1]), true
+}
+
+func parseStudentData(page string) (*StudentData, error) {
+	firstName, ok := inputValue(page, "first")
+	if !ok {
+		return nil, errors.New("unable to find student data in response")
+	}
+	middleName, _ := inputValue(page, "middle")
+	lastName, _ := inputValue(page, "last")
+
+	studentData := StudentData{
+		FirstName:  firstName,
+		MiddleName: middleName,
+		LastName:   lastName,
+	}
+
+	if schoolSid, ok := inputValue(page, "school_sid"); ok && schoolSid != "" {
+		studentId, err := strconv.ParseInt(schoolSid, 10, 32)
+		if err != nil {
+			log.Printf("Unable to convert %s to int32", schoolSid)
+		} else {
+			studentData.StudentId = int32(studentId)
+		}
+	}
+
+	return &studentData, nil
 }

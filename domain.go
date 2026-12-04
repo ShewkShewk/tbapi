@@ -262,3 +262,10 @@ type TournamentData struct {
 		Id       int    `json:"id"`
 	} `json:"emails"`
 }
+
+type StudentData struct {
+	FirstName  string
+	MiddleName string
+	LastName   string
+	StudentId  int32
+}
