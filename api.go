@@ -43,6 +43,7 @@ func (t *TabroomApi) GetTournamentData(tournamentId int) (*TournamentData, error
 		return nil, err
 	}
 	content, err := io.ReadAll(resp.Body)
+	defer resp.Body.Close()
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +69,7 @@ func (t *TabroomApi) GetStudentData(studentId int) (*StudentData, error) {
 		return nil, err
 	}
 	content, err := io.ReadAll(resp.Body)
+	defer resp.Body.Close()
 	if err != nil {
 		return nil, err
 	}

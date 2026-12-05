@@ -52,6 +52,7 @@ func (t *TabroomApi) getLoginParameters() (map[string]string, error) {
 	}
 	toReturn := make(map[string]string)
 	body, err := io.ReadAll(result.Body)
+	defer result.Body.Close()
 	re := regexp.MustCompile(`<input[^>]*name\s*=\s*"([^"]+)"[^>]*value\s*=\s*"([^"]+)"`)
 	matches := re.FindAllStringSubmatch(string(body), -1)
 	for _, match := range matches {
