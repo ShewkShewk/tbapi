@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -111,7 +112,7 @@ func inputValue(page string, name string) (string, bool) {
 	if match == nil {
 		return "", false
 	}
-	return html.UnescapeString(match[1]), true
+	return strings.TrimSpace(html.UnescapeString(match[1])), true
 }
 
 func parseStudentData(page string) (*StudentData, error) {
