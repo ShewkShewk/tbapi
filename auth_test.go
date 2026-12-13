@@ -14,7 +14,8 @@ func Test(t *testing.T) {
 		username      string
 		password      string
 		expectedToken string
-		expectedErr   error
+		expectedErr   string // full error message; "" means no error
+		expectedIs    error  // sentinel the error must match with errors.Is
 	}{
 		{
 			name:          "Token successfully retrieved",
@@ -22,7 +23,7 @@ func Test(t *testing.T) {
 			username:      "right_username",
 			password:      "right_password",
 			expectedToken: "tabroom_token_value",
-			expectedErr:   nil,
+			expectedErr:   "",
 		},
 		{
 			name:          "Missing salt",
@@ -30,7 +31,7 @@ func Test(t *testing.T) {
 			username:      "right_username",
 			password:      "right_password",
 			expectedToken: "",
-			expectedErr:   errors.New("unable to find salt in login parameters"),
+			expectedErr:   "unable to find salt in login parameters",
 		},
 		{
 			name:          "Missing sha",
@@ -38,7 +39,7 @@ func Test(t *testing.T) {
 			username:      "right_username",
 			password:      "right_password",
 			expectedToken: "",
-			expectedErr:   errors.New("unable to find sha in login parameters"),
+			expectedErr:   "unable to find sha in login parameters",
 		},
 		{
 			name:          "Wrong Login",
@@ -46,7 +47,8 @@ func Test(t *testing.T) {
 			username:      "wrong_username",
 			password:      "wrong_password",
 			expectedToken: "",
-			expectedErr:   errors.New("unable to find TabroomToken within cookies after login"),
+			expectedErr:   "tabroom: not authenticated: unable to find TabroomToken within cookies after login",
+			expectedIs:    ErrNotAuthenticated,
 		},
 	}
 	for _, test := range tests {
@@ -67,8 +69,15 @@ func Test(t *testing.T) {
 			if !reflect.DeepEqual(token, test.expectedToken) {
 				t.Errorf("login token got = %v, want %v", token, test.expectedToken)
 			}
-			if !reflect.DeepEqual(err, test.expectedErr) {
-				t.Errorf("login error got = %v, want %v", err, test.expectedErr)
+			gotErr := ""
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if gotErr != test.expectedErr {
+				t.Errorf("login error got = %q, want %q", gotErr, test.expectedErr)
+			}
+			if test.expectedIs != nil && !errors.Is(err, test.expectedIs) {
+				t.Errorf("login error %v does not match %v", err, test.expectedIs)
 			}
 		})
 	}

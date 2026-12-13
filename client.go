@@ -34,6 +34,19 @@ func (e *RedirectError) Error() string {
 	return "tabroom: " + e.Message
 }
 
+// Is lets errors.Is match a RedirectError against ErrNotAuthenticated or
+// ErrAccessDenied based on Tabroom's message.
+func (e *RedirectError) Is(target error) bool {
+	msg := strings.ToLower(e.Message)
+	switch target {
+	case ErrNotAuthenticated:
+		return strings.Contains(msg, "not logged in")
+	case ErrAccessDenied:
+		return strings.Contains(msg, "do not have access")
+	}
+	return false
+}
+
 // checkRedirect stops on redirects carrying an ?err= message instead of
 // following them, so callers fail fast rather than waiting on the target page.
 func checkRedirect(req *http.Request, via []*http.Request) error {

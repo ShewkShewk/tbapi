@@ -1,6 +1,7 @@
 package tbapi
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ func TestEndToEnd(t *testing.T) {
 		toCall        func(api *TabroomApi) (interface{}, error)
 		expected      interface{}
 		expectedError string // substring of the error; "" means no error
+		expectedIs    error  // sentinel the error must match with errors.Is
 		expectedToken string // TabroomToken held afterwards; "" skips the check
 	}{
 		{
@@ -89,6 +91,7 @@ func TestEndToEnd(t *testing.T) {
 			toCall:        getStudentData(4166886),
 			expected:      (*StudentData)(nil),
 			expectedError: "unable to find TabroomToken within cookies after login",
+			expectedIs:    ErrNotAuthenticated,
 		},
 		{
 			name:          "GetStudentData returns non-session redirect errors without logging in again",
@@ -98,6 +101,7 @@ func TestEndToEnd(t *testing.T) {
 			toCall:        getStudentData(4166886),
 			expected:      (*StudentData)(nil),
 			expectedError: "tabroom: You do not have access to that chapter",
+			expectedIs:    ErrAccessDenied,
 		},
 	}
 	for _, test := range tests {
@@ -121,6 +125,9 @@ func TestEndToEnd(t *testing.T) {
 			}
 			if test.expectedError != "" && (err == nil || !strings.Contains(err.Error(), test.expectedError)) {
 				t.Errorf("error: got: %v, expected one containing %q", err, test.expectedError)
+			}
+			if test.expectedIs != nil && !errors.Is(err, test.expectedIs) {
+				t.Errorf("error: %v does not match %v", err, test.expectedIs)
 			}
 			if test.expectedToken != "" && tabroomApi.currentToken() != test.expectedToken {
 				t.Errorf("token: got: %v, expected: %v", tabroomApi.currentToken(), test.expectedToken)

@@ -2,6 +2,7 @@ package tbapi
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -67,9 +68,7 @@ func (t *TabroomApi) authenticatedDo(request func() (*http.Response, error)) (*h
 // a redirect that lands on the login page.
 func isSessionExpired(resp *http.Response, err error) bool {
 	if err != nil {
-		var redirectErr *RedirectError
-		return errors.As(err, &redirectErr) &&
-			strings.Contains(strings.ToLower(redirectErr.Message), "not logged in")
+		return errors.Is(err, ErrNotAuthenticated)
 	}
 	if resp == nil || resp.Request == nil || resp.Request.URL == nil {
 		return false
@@ -139,7 +138,7 @@ func (t *TabroomApi) getTabroomToken(loginForm url.Values) (string, error) {
 	resp.Body.Close()
 	val, ok := t.client.cookies()[TABROOM_TOKEN]
 	if !ok {
-		return "", errors.New("unable to find TabroomToken within cookies after login")
+		return "", fmt.Errorf("%w: unable to find TabroomToken within cookies after login", ErrNotAuthenticated)
 	}
 	return val, nil
 }
