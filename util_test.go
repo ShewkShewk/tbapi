@@ -149,3 +149,7 @@ func getTimeForDate(date string) time.Time {
 	parsed, _ := time.Parse(time.DateOnly, date)
 	return parsed
 }
+
+func int32Ptr(v int32) *int32 {
+	return &v
+}

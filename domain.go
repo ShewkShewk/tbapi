@@ -267,5 +267,7 @@ type StudentData struct {
 	FirstName  string
 	MiddleName string
 	LastName   string
-	StudentId  int32
+	// StudentId is the school_sid on Tabroom. It is nil when the field is
+	// missing, empty, or not a valid int32.
+	StudentId *int32
 }

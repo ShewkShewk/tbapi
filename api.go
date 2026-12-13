@@ -136,7 +136,8 @@ func parseStudentData(page string) (*StudentData, error) {
 		if err != nil {
 			log.Printf("Unable to convert %s to int32", schoolSid)
 		} else {
-			studentData.StudentId = int32(studentId)
+			id := int32(studentId)
+			studentData.StudentId = &id
 		}
 	}
 

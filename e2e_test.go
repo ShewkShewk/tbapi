@@ -66,7 +66,7 @@ func TestEndToEnd(t *testing.T) {
 			expected: &StudentData{
 				FirstName: "Blair",
 				LastName:  "Collins",
-				StudentId: 4166886,
+				StudentId: int32Ptr(4166886),
 			},
 			expectedToken: "tabroom_token_value",
 		},
@@ -79,7 +79,7 @@ func TestEndToEnd(t *testing.T) {
 			expected: &StudentData{
 				FirstName: "Blair",
 				LastName:  "Collins",
-				StudentId: 4166886,
+				StudentId: int32Ptr(4166886),
 			},
 			expectedToken: "tabroom_token_value_2",
 		},
