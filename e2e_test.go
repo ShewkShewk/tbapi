@@ -103,6 +103,26 @@ func TestEndToEnd(t *testing.T) {
 			expectedError: "tabroom: You do not have access to that chapter",
 			expectedIs:    ErrAccessDenied,
 		},
+		{
+			name:          "GetStudentData fails when the retry is still not logged in",
+			scenario:      "test_scenarios/end_to_end/get_student_data_relogin_still_rejected.json",
+			username:      "right_username",
+			password:      "right_password",
+			toCall:        getStudentData(4166886),
+			expected:      (*StudentData)(nil),
+			expectedError: "tabroom: You are not logged in",
+			expectedIs:    ErrNotAuthenticated,
+		},
+		{
+			name:          "GetTournaments fails when the retry lands on the login page",
+			scenario:      "test_scenarios/end_to_end/get_tournaments_relogin_lands_on_login.json",
+			username:      "right_username",
+			password:      "right_password",
+			toCall:        getTournamentsFunc(),
+			expected:      ([]Tournament)(nil),
+			expectedError: "session rejected after logging in again",
+			expectedIs:    ErrNotAuthenticated,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

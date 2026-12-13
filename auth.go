@@ -44,7 +44,8 @@ func (t *TabroomApi) reauthenticate(staleToken string) error {
 }
 
 // authenticatedDo runs request with a session, logging in again and retrying
-// once if Tabroom reports that the session is no longer valid.
+// once if Tabroom reports that the session is no longer valid. If the retry is
+// rejected too, it returns an error matching ErrNotAuthenticated.
 func (t *TabroomApi) authenticatedDo(request func() (*http.Response, error)) (*http.Response, error) {
 	if err := t.ensureAuthenticated(); err != nil {
 		return nil, err
@@ -60,7 +61,19 @@ func (t *TabroomApi) authenticatedDo(request func() (*http.Response, error)) (*h
 	if err := t.reauthenticate(token); err != nil {
 		return nil, err
 	}
-	return request()
+	resp, err = request()
+	if !isSessionExpired(resp, err) {
+		return resp, err
+	}
+	// Tabroom still rejects the session after a fresh login: report it rather
+	// than handing the login page back to the caller as if it were data.
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err == nil {
+		err = fmt.Errorf("%w: session rejected after logging in again", ErrNotAuthenticated)
+	}
+	return nil, err
 }
 
 // isSessionExpired reports whether a response shows that Tabroom no longer
