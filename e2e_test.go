@@ -2,6 +2,7 @@ package tbapi
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -11,9 +12,10 @@ func TestEndToEnd(t *testing.T) {
 		scenario      string
 		username      string
 		password      string
-		toCall        func(api TabroomApi) (interface{}, error)
+		toCall        func(api *TabroomApi) (interface{}, error)
 		expected      interface{}
-		expectedError error
+		expectedError string // substring of the error; "" means no error
+		expectedToken string // TabroomToken held afterwards; "" skips the check
 	}{
 		{
 			name:     "End to End GetTournaments",
@@ -38,7 +40,6 @@ func TestEndToEnd(t *testing.T) {
 					Name: "dElo Test Tournament 3",
 				},
 			},
-			expectedError: nil,
 		},
 		{
 			name:     "End to End GetTournamentData",
@@ -53,12 +54,55 @@ func TestEndToEnd(t *testing.T) {
 				Webname:  "delo",
 				City:     "Dallas",
 			},
-			expectedError: nil,
+		},
+		{
+			name:     "GetStudentData twice logs in once",
+			scenario: "test_scenarios/end_to_end/get_student_data_login_once.json",
+			username: "right_username",
+			password: "right_password",
+			toCall:   callTwice(getStudentData(4166886)),
+			expected: &StudentData{
+				FirstName: "Blair",
+				LastName:  "Collins",
+				StudentId: 4166886,
+			},
+			expectedToken: "tabroom_token_value",
+		},
+		{
+			name:     "GetStudentData logs in again when the session expired",
+			scenario: "test_scenarios/end_to_end/get_student_data_relogin.json",
+			username: "right_username",
+			password: "right_password",
+			toCall:   getStudentData(4166886),
+			expected: &StudentData{
+				FirstName: "Blair",
+				LastName:  "Collins",
+				StudentId: 4166886,
+			},
+			expectedToken: "tabroom_token_value_2",
+		},
+		{
+			name:          "GetStudentData fails when logging in again is rejected",
+			scenario:      "test_scenarios/end_to_end/get_student_data_relogin_fails.json",
+			username:      "right_username",
+			password:      "right_password",
+			toCall:        getStudentData(4166886),
+			expected:      (*StudentData)(nil),
+			expectedError: "unable to find TabroomToken within cookies after login",
+		},
+		{
+			name:          "GetStudentData returns non-session redirect errors without logging in again",
+			scenario:      "test_scenarios/end_to_end/get_student_data_no_access.json",
+			username:      "right_username",
+			password:      "right_password",
+			toCall:        getStudentData(4166886),
+			expected:      (*StudentData)(nil),
+			expectedError: "tabroom: You do not have access to that chapter",
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			testServer, err := getTestServerConfiguration(test.scenario)
+			testServer, scripted, err := getTestServer(test.scenario)
 			if err != nil {
 				t.Errorf("unable to start up test server %v", err)
 				t.Fail()
@@ -68,25 +112,51 @@ func TestEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Errorf("unable to create TabroomApi for scenario %s", test.name)
 			}
-			got, err := test.toCall(*tabroomApi)
+			got, err := test.toCall(tabroomApi)
 			if !reflect.DeepEqual(got, test.expected) {
 				t.Errorf("outcome: got: %v, expected: %v", got, test.expected)
 			}
-			if !reflect.DeepEqual(err, test.expectedError) {
-				t.Errorf("error: got: %v, expected: %v", err, test.expectedError)
+			if test.expectedError == "" && err != nil {
+				t.Errorf("error: got: %v, expected none", err)
+			}
+			if test.expectedError != "" && (err == nil || !strings.Contains(err.Error(), test.expectedError)) {
+				t.Errorf("error: got: %v, expected one containing %q", err, test.expectedError)
+			}
+			if test.expectedToken != "" && tabroomApi.currentToken() != test.expectedToken {
+				t.Errorf("token: got: %v, expected: %v", tabroomApi.currentToken(), test.expectedToken)
+			}
+			if unused := scripted.unusedResponses(); len(unused) > 0 {
+				t.Errorf("scripted responses never requested: %v", unused)
 			}
 		})
 	}
 }
 
-func getTournamentsFunc() func(api TabroomApi) (interface{}, error) {
-	return func(api TabroomApi) (interface{}, error) {
+func getTournamentsFunc() func(api *TabroomApi) (interface{}, error) {
+	return func(api *TabroomApi) (interface{}, error) {
 		return api.GetTournaments()
 	}
 }
 
-func getTournamentData(tournamentId int) func(api TabroomApi) (interface{}, error) {
-	return func(api TabroomApi) (interface{}, error) {
+func getTournamentData(tournamentId int) func(api *TabroomApi) (interface{}, error) {
+	return func(api *TabroomApi) (interface{}, error) {
 		return api.GetTournamentData(tournamentId)
+	}
+}
+
+func getStudentData(studentId int) func(api *TabroomApi) (interface{}, error) {
+	return func(api *TabroomApi) (interface{}, error) {
+		return api.GetStudentData(studentId)
+	}
+}
+
+// callTwice makes the call twice on the same api and returns the second result,
+// failing fast if the first call errors.
+func callTwice(call func(api *TabroomApi) (interface{}, error)) func(api *TabroomApi) (interface{}, error) {
+	return func(api *TabroomApi) (interface{}, error) {
+		if got, err := call(api); err != nil {
+			return got, err
+		}
+		return call(api)
 	}
 }

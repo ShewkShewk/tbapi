@@ -15,6 +15,7 @@ type httpClient interface {
 	post(path string, contentType string, body string) (*http.Response, error)
 	postForm(path string, values url.Values) (*http.Response, error)
 	cookies() map[string]string
+	clearCookie(name string)
 }
 
 type defaultHttpClient struct {
@@ -75,11 +76,20 @@ func (h *defaultHttpClient) postForm(path string, values url.Values) (*http.Resp
 	return h.client.PostForm(h.url.JoinPath(path).String(), values)
 }
 
+func (h *defaultHttpClient) cookieUrl() *url.URL {
+	parsed, _ := url.Parse(fmt.Sprintf("%s://%s", h.url.Scheme, h.url.Hostname()))
+	return parsed
+}
+
 func (h *defaultHttpClient) cookies() map[string]string {
 	toReturn := make(map[string]string)
-	parsed, _ := url.Parse(fmt.Sprintf("%s://%s", h.url.Scheme, h.url.Hostname()))
-	for _, cookie := range h.client.Jar.Cookies(parsed) {
+	for _, cookie := range h.client.Jar.Cookies(h.cookieUrl()) {
 		toReturn[cookie.Name] = cookie.Value
 	}
 	return toReturn
+}
+
+// clearCookie expires the named cookie (set with Path "/") in the jar.
+func (h *defaultHttpClient) clearCookie(name string) {
+	h.client.Jar.SetCookies(h.cookieUrl(), []*http.Cookie{{Name: name, Path: "/", MaxAge: -1}})
 }

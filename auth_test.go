@@ -63,12 +63,12 @@ func Test(t *testing.T) {
 				password: test.password,
 				client:   newDefaultHttpClient(*url),
 			}
-			token, err := api.retrieveCredentials()
+			token, err := api.login()
 			if !reflect.DeepEqual(token, test.expectedToken) {
-				t.Errorf("retrieveCredentials token got = %v, want %v", token, test.expectedToken)
+				t.Errorf("login token got = %v, want %v", token, test.expectedToken)
 			}
 			if !reflect.DeepEqual(err, test.expectedErr) {
-				t.Errorf("retrieveCredentials error got = %v, want %v", err, test.expectedErr)
+				t.Errorf("login error got = %v, want %v", err, test.expectedErr)
 			}
 		})
 	}

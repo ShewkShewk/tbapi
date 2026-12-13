@@ -45,21 +45,39 @@ type TestHttpServer struct {
 }
 
 func getTestServerConfiguration(scenarioDirectory string) (*httptest.Server, error) {
+	server, _, err := getTestServer(scenarioDirectory)
+	return server, err
+}
+
+// getTestServer also returns the scripted handler, so tests can check that
+// every scripted response was consumed.
+func getTestServer(scenarioDirectory string) (*httptest.Server, *TestHttpServer, error) {
 	content, err := os.ReadFile(scenarioDirectory)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var testServerConfiguration TestServerConfiguration
 
 	if err := json.Unmarshal(content, &testServerConfiguration); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	httpServer, err := testServerConfiguration.toHttpServer()
 	if err != nil {
-		return nil, errors.New(fmt.Sprintf("unable to create new test http server from configuration: %s", scenarioDirectory))
+		return nil, nil, errors.New(fmt.Sprintf("unable to create new test http server from configuration: %s", scenarioDirectory))
 	}
 	handlerFunc := http.HandlerFunc(httpServer.handle)
-	return httptest.NewServer(&handlerFunc), nil
+	return httptest.NewServer(&handlerFunc), httpServer, nil
+}
+
+// unusedResponses lists the scripted responses that were never requested.
+func (t *TestHttpServer) unusedResponses() []string {
+	var unused []string
+	for key, responses := range t.Responses {
+		for range responses {
+			unused = append(unused, key)
+		}
+	}
+	return unused
 }
 
 func (t *TestServerConfiguration) toHttpServer() (*TestHttpServer, error) {

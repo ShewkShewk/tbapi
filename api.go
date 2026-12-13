@@ -6,10 +6,12 @@ import (
 	"html"
 	"io"
 	"log"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -17,38 +19,40 @@ type TabroomApi struct {
 	username string
 	password string
 	client   httpClient
+	// loginMu serialises logins so concurrent callers don't all log in at once.
+	loginMu sync.Mutex
 }
 
 func (t *TabroomApi) GetTournaments() ([]Tournament, error) {
-	if err := t.ensureAuthenticated(); err != nil {
-		return nil, err
-	}
-	resp, err := t.client.get("/user/tourn/all.mhtml")
+	resp, err := t.authenticatedDo(func() (*http.Response, error) {
+		return t.client.get("/user/tourn/all.mhtml")
+	})
 	if err != nil {
 		return nil, err
 	}
-	content, _ := io.ReadAll(resp.Body)
 	defer resp.Body.Close()
+	content, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
 	return parseTournaments(string(content))
 }
 
 func (t *TabroomApi) GetTournamentData(tournamentId int) (*TournamentData, error) {
-	if err := t.ensureAuthenticated(); err != nil {
-		return nil, err
-	}
 	params := url.Values{}
 	params.Add("tourn_id", strconv.Itoa(tournamentId))
 
-	resp, err := t.client.post("/api/download_data.mhtml", "application/x-www-form-urlencoded", params.Encode())
+	resp, err := t.authenticatedDo(func() (*http.Response, error) {
+		return t.client.post("/api/download_data.mhtml", "application/x-www-form-urlencoded", params.Encode())
+	})
 	if err != nil {
 		return nil, err
 	}
+	defer resp.Body.Close()
 	content, err := io.ReadAll(resp.Body)
-	defer resp.Body.Close()
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 	tabroomTournamentData := TournamentData{}
 	err = json.Unmarshal(content, &tabroomTournamentData)
 	if err != nil {
@@ -58,23 +62,21 @@ func (t *TabroomApi) GetTournamentData(tournamentId int) (*TournamentData, error
 }
 
 func (t *TabroomApi) GetStudentData(studentId int) (*StudentData, error) {
-	if err := t.ensureAuthenticated(); err != nil {
-		return nil, err
-	}
 	params := url.Values{}
 	params.Add("student_id", strconv.Itoa(studentId))
 	params.Add("from", strconv.Itoa(studentId))
 
-	resp, err := t.client.get("/user/chapter/student_edit.mhtml?" + params.Encode())
+	resp, err := t.authenticatedDo(func() (*http.Response, error) {
+		return t.client.get("/user/chapter/student_edit.mhtml?" + params.Encode())
+	})
 	if err != nil {
 		return nil, err
 	}
+	defer resp.Body.Close()
 	content, err := io.ReadAll(resp.Body)
-	defer resp.Body.Close()
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 	return parseStudentData(string(content))
 }
 

@@ -3,8 +3,10 @@ package tbapi
 import (
 	"errors"
 	"io"
+	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
 const (
@@ -13,20 +15,80 @@ const (
 	TABROOM_TOKEN = "TabroomToken"
 )
 
+// ensureAuthenticated logs in only when no TabroomToken is held yet. An
+// existing token is trusted; expiry is detected on use by authenticatedDo.
 func (t *TabroomApi) ensureAuthenticated() error {
-	_, err := t.retrieveCredentials()
+	if t.currentToken() != "" {
+		return nil
+	}
+	t.loginMu.Lock()
+	defer t.loginMu.Unlock()
+	if t.currentToken() != "" {
+		return nil
+	}
+	_, err := t.login()
 	return err
 }
 
-func (t *TabroomApi) retrieveCredentials() (string, error) {
+// reauthenticate logs in again after staleToken was rejected by Tabroom,
+// unless another caller already replaced it while we waited for the lock.
+func (t *TabroomApi) reauthenticate(staleToken string) error {
+	t.loginMu.Lock()
+	defer t.loginMu.Unlock()
+	if token := t.currentToken(); token != "" && token != staleToken {
+		return nil
+	}
+	_, err := t.login()
+	return err
+}
+
+// authenticatedDo runs request with a session, logging in again and retrying
+// once if Tabroom reports that the session is no longer valid.
+func (t *TabroomApi) authenticatedDo(request func() (*http.Response, error)) (*http.Response, error) {
+	if err := t.ensureAuthenticated(); err != nil {
+		return nil, err
+	}
+	token := t.currentToken()
+	resp, err := request()
+	if !isSessionExpired(resp, err) {
+		return resp, err
+	}
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err := t.reauthenticate(token); err != nil {
+		return nil, err
+	}
+	return request()
+}
+
+// isSessionExpired reports whether a response shows that Tabroom no longer
+// accepts the session: an ?err= redirect saying the user is not logged in, or
+// a redirect that lands on the login page.
+func isSessionExpired(resp *http.Response, err error) bool {
+	if err != nil {
+		var redirectErr *RedirectError
+		return errors.As(err, &redirectErr) &&
+			strings.Contains(strings.ToLower(redirectErr.Message), "not logged in")
+	}
+	if resp == nil || resp.Request == nil || resp.Request.URL == nil {
+		return false
+	}
+	path := resp.Request.URL.Path
+	return path == "/index/index.mhtml" || strings.HasPrefix(path, "/user/login/")
+}
+
+func (t *TabroomApi) currentToken() string {
+	return t.client.cookies()[TABROOM_TOKEN]
+}
+
+// login always performs a fresh login, replacing any TabroomToken in the jar.
+func (t *TabroomApi) login() (string, error) {
+	// Drop any stale token so a rejected login can't be mistaken for success.
+	t.client.clearCookie(TABROOM_TOKEN)
 	loginParameters, err := t.getLoginParameters()
 	if err != nil {
 		return "", err
-	}
-	// Check if credentials already exist, must happen after getLoginParameters to allow for cookie time outs
-	existingCookies := t.client.cookies()
-	if existingCookies[TABROOM_TOKEN] != "" {
-		return existingCookies[TABROOM_TOKEN], nil
 	}
 	if loginParameters[SALT] == "" {
 		return "", errors.New("unable to find salt in login parameters")
@@ -38,11 +100,7 @@ func (t *TabroomApi) retrieveCredentials() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tabroomToken, err := t.getTabroomToken(loginForm)
-	if err != nil {
-		return "", err
-	}
-	return tabroomToken, nil
+	return t.getTabroomToken(loginForm)
 }
 
 func (t *TabroomApi) getLoginParameters() (map[string]string, error) {
@@ -50,9 +108,12 @@ func (t *TabroomApi) getLoginParameters() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	toReturn := make(map[string]string)
-	body, err := io.ReadAll(result.Body)
 	defer result.Body.Close()
+	body, err := io.ReadAll(result.Body)
+	if err != nil {
+		return nil, err
+	}
+	toReturn := make(map[string]string)
 	re := regexp.MustCompile(`<input[^>]*name\s*=\s*"([^"]+)"[^>]*value\s*=\s*"([^"]+)"`)
 	matches := re.FindAllStringSubmatch(string(body), -1)
 	for _, match := range matches {
@@ -71,13 +132,12 @@ func (t *TabroomApi) getLoginForm(salt string, sha string) (url.Values, error) {
 }
 
 func (t *TabroomApi) getTabroomToken(loginForm url.Values) (string, error) {
-	client := t.client
-	_, err := client.postForm("/user/login/login_save.mhtml", loginForm)
+	resp, err := t.client.postForm("/user/login/login_save.mhtml", loginForm)
 	if err != nil {
 		return "", err
 	}
-	cookies := client.cookies()
-	val, ok := cookies[TABROOM_TOKEN]
+	resp.Body.Close()
+	val, ok := t.client.cookies()[TABROOM_TOKEN]
 	if !ok {
 		return "", errors.New("unable to find TabroomToken within cookies after login")
 	}

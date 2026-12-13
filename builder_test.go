@@ -326,12 +326,29 @@ func TestBuilder_Build(t *testing.T) {
 				password: tt.fields.Password,
 			}
 			got, gotError := b.Build()
-			if !reflect.DeepEqual(got, tt.wantApi) {
-				t.Errorf("Build() gotError = %v, want %v", gotError, tt.wantApi)
+			// http.Client holds a CheckRedirect func, which reflect.DeepEqual
+			// never treats as equal, so compare the parts Build sets instead.
+			if !sameApi(got, tt.wantApi) {
+				t.Errorf("Build() got = %v, want %v", got, tt.wantApi)
 			}
 			if !reflect.DeepEqual(gotError, tt.wantErr) {
 				t.Errorf("Build() got = %v, want %v", got, tt.wantErr)
 			}
 		})
 	}
+}
+
+func sameApi(got, want *TabroomApi) bool {
+	if got == nil || want == nil {
+		return got == want
+	}
+	gotClient, ok1 := got.client.(*defaultHttpClient)
+	wantClient, ok2 := want.client.(*defaultHttpClient)
+	return got.username == want.username &&
+		got.password == want.password &&
+		ok1 && ok2 &&
+		gotClient.url == wantClient.url &&
+		gotClient.client.Timeout == wantClient.client.Timeout &&
+		gotClient.client.Jar != nil &&
+		gotClient.client.CheckRedirect != nil
 }
