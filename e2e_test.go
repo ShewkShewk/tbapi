@@ -1,6 +1,7 @@
 package tbapi
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"strings"
@@ -161,19 +162,19 @@ func TestEndToEnd(t *testing.T) {
 
 func getTournamentsFunc() func(api *TabroomApi) (interface{}, error) {
 	return func(api *TabroomApi) (interface{}, error) {
-		return api.GetTournaments()
+		return api.GetTournaments(context.Background())
 	}
 }
 
 func getTournamentData(tournamentId int) func(api *TabroomApi) (interface{}, error) {
 	return func(api *TabroomApi) (interface{}, error) {
-		return api.GetTournamentData(tournamentId)
+		return api.GetTournamentData(context.Background(), tournamentId)
 	}
 }
 
 func getStudentData(studentId int) func(api *TabroomApi) (interface{}, error) {
 	return func(api *TabroomApi) (interface{}, error) {
-		return api.GetStudentData(studentId)
+		return api.GetStudentData(context.Background(), studentId)
 	}
 }
 

@@ -63,9 +63,9 @@ func Test(t *testing.T) {
 			api := TabroomApi{
 				username: test.username,
 				password: test.password,
-				client:   newDefaultHttpClient(*url),
+				client:   newDefaultHttpClient(*url, nil, nil),
 			}
-			token, err := api.login()
+			token, err := api.login(t.Context(), loginReasonInitial)
 			if !reflect.DeepEqual(token, test.expectedToken) {
 				t.Errorf("login token got = %v, want %v", token, test.expectedToken)
 			}

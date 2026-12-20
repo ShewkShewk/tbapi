@@ -3,12 +3,17 @@ package tbapi
 import (
 	"errors"
 	"net/url"
+
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Builder struct {
-	hostname string
-	username string
-	password string
+	hostname       string
+	username       string
+	password       string
+	tracerProvider trace.TracerProvider
+	meterProvider  metric.MeterProvider
 }
 
 func NewBuilder() *Builder {
@@ -30,6 +35,20 @@ func (b *Builder) WithPassword(password string) *Builder {
 	return b
 }
 
+// WithTracerProvider sets the OpenTelemetry TracerProvider the API records
+// spans with. Without it the global provider (otel.GetTracerProvider) is used.
+func (b *Builder) WithTracerProvider(tp trace.TracerProvider) *Builder {
+	b.tracerProvider = tp
+	return b
+}
+
+// WithMeterProvider sets the OpenTelemetry MeterProvider the API records
+// metrics with. Without it the global provider (otel.GetMeterProvider) is used.
+func (b *Builder) WithMeterProvider(mp metric.MeterProvider) *Builder {
+	b.meterProvider = mp
+	return b
+}
+
 func (b *Builder) Build() (*TabroomApi, error) {
 	err := b.validate()
 	if err != nil {
@@ -40,9 +59,10 @@ func (b *Builder) Build() (*TabroomApi, error) {
 		return nil, err
 	}
 	return &TabroomApi{
-		username: b.username,
-		password: b.password,
-		client:   newDefaultHttpClient(*parsed),
+		username:  b.username,
+		password:  b.password,
+		client:    newDefaultHttpClient(*parsed, b.tracerProvider, b.meterProvider),
+		telemetry: newTelemetry(b.tracerProvider, b.meterProvider),
 	}, nil
 }
 

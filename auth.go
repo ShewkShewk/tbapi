@@ -1,6 +1,7 @@
 package tbapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -18,7 +21,7 @@ const (
 
 // ensureAuthenticated logs in only when no TabroomToken is held yet. An
 // existing token is trusted; expiry is detected on use by authenticatedDo.
-func (t *TabroomApi) ensureAuthenticated() error {
+func (t *TabroomApi) ensureAuthenticated(ctx context.Context) error {
 	if t.currentToken() != "" {
 		return nil
 	}
@@ -27,41 +30,42 @@ func (t *TabroomApi) ensureAuthenticated() error {
 	if t.currentToken() != "" {
 		return nil
 	}
-	_, err := t.login()
+	_, err := t.login(ctx, loginReasonInitial)
 	return err
 }
 
 // reauthenticate logs in again after staleToken was rejected by Tabroom,
 // unless another caller already replaced it while we waited for the lock.
-func (t *TabroomApi) reauthenticate(staleToken string) error {
+func (t *TabroomApi) reauthenticate(ctx context.Context, staleToken string) error {
 	t.loginMu.Lock()
 	defer t.loginMu.Unlock()
 	if token := t.currentToken(); token != "" && token != staleToken {
 		return nil
 	}
-	_, err := t.login()
+	_, err := t.login(ctx, loginReasonSessionExpired)
 	return err
 }
 
 // authenticatedDo runs request with a session, logging in again and retrying
 // once if Tabroom reports that the session is no longer valid. If the retry is
 // rejected too, it returns an error matching ErrNotAuthenticated.
-func (t *TabroomApi) authenticatedDo(request func() (*http.Response, error)) (*http.Response, error) {
-	if err := t.ensureAuthenticated(); err != nil {
+func (t *TabroomApi) authenticatedDo(ctx context.Context, request func(context.Context) (*http.Response, error)) (*http.Response, error) {
+	if err := t.ensureAuthenticated(ctx); err != nil {
 		return nil, err
 	}
 	token := t.currentToken()
-	resp, err := request()
+	resp, err := request(ctx)
 	if !isSessionExpired(resp, err) {
 		return resp, err
 	}
 	if resp != nil {
 		resp.Body.Close()
 	}
-	if err := t.reauthenticate(token); err != nil {
+	trace.SpanFromContext(ctx).AddEvent("tbapi.session_expired")
+	if err := t.reauthenticate(ctx, token); err != nil {
 		return nil, err
 	}
-	resp, err = request()
+	resp, err = request(ctx)
 	if !isSessionExpired(resp, err) {
 		return resp, err
 	}
@@ -95,10 +99,17 @@ func (t *TabroomApi) currentToken() string {
 }
 
 // login always performs a fresh login, replacing any TabroomToken in the jar.
-func (t *TabroomApi) login() (string, error) {
+// reason says why, for the tbapi.login span and the tbapi.logins metric.
+func (t *TabroomApi) login(ctx context.Context, reason string) (token string, err error) {
+	ctx, span := t.telemetry.startSpan(ctx, "tbapi.login", attrLoginReason.String(reason))
+	defer func() {
+		t.telemetry.recordLogin(ctx, reason, err)
+		endSpan(span, err)
+	}()
+
 	// Drop any stale token so a rejected login can't be mistaken for success.
 	t.client.clearCookie(TABROOM_TOKEN)
-	loginParameters, err := t.getLoginParameters()
+	loginParameters, err := t.getLoginParameters(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -112,11 +123,11 @@ func (t *TabroomApi) login() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return t.getTabroomToken(loginForm)
+	return t.getTabroomToken(ctx, loginForm)
 }
 
-func (t *TabroomApi) getLoginParameters() (map[string]string, error) {
-	result, err := t.client.get("/index/index.mhtml")
+func (t *TabroomApi) getLoginParameters(ctx context.Context) (map[string]string, error) {
+	result, err := t.client.get(ctx, "/index/index.mhtml")
 	if err != nil {
 		return nil, err
 	}
@@ -143,8 +154,8 @@ func (t *TabroomApi) getLoginForm(salt string, sha string) (url.Values, error) {
 	return loginForm, nil
 }
 
-func (t *TabroomApi) getTabroomToken(loginForm url.Values) (string, error) {
-	resp, err := t.client.postForm("/user/login/login_save.mhtml", loginForm)
+func (t *TabroomApi) getTabroomToken(ctx context.Context, loginForm url.Values) (string, error) {
+	resp, err := t.client.postForm(ctx, "/user/login/login_save.mhtml", loginForm)
 	if err != nil {
 		return "", err
 	}

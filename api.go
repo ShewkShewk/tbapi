@@ -1,6 +1,7 @@
 package tbapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"html"
@@ -20,12 +21,17 @@ type TabroomApi struct {
 	password string
 	client   httpClient
 	// loginMu serialises logins so concurrent callers don't all log in at once.
-	loginMu sync.Mutex
+	loginMu   sync.Mutex
+	telemetry telemetry
 }
 
-func (t *TabroomApi) GetTournaments() ([]Tournament, error) {
-	resp, err := t.authenticatedDo(func() (*http.Response, error) {
-		return t.client.get("/user/tourn/all.mhtml")
+// GetTournaments returns the tournaments the logged-in user can see.
+func (t *TabroomApi) GetTournaments(ctx context.Context) (_ []Tournament, err error) {
+	ctx, span := t.telemetry.startSpan(ctx, "tbapi.GetTournaments")
+	defer func() { endSpan(span, err) }()
+
+	resp, err := t.authenticatedDo(ctx, func(ctx context.Context) (*http.Response, error) {
+		return t.client.get(ctx, "/user/tourn/all.mhtml")
 	})
 	if err != nil {
 		return nil, err
@@ -38,12 +44,16 @@ func (t *TabroomApi) GetTournaments() ([]Tournament, error) {
 	return parseTournaments(string(content))
 }
 
-func (t *TabroomApi) GetTournamentData(tournamentId int) (*TournamentData, error) {
+// GetTournamentData returns the data Tabroom exports for a tournament.
+func (t *TabroomApi) GetTournamentData(ctx context.Context, tournamentId int) (_ *TournamentData, err error) {
+	ctx, span := t.telemetry.startSpan(ctx, "tbapi.GetTournamentData", attrTournamentID.Int(tournamentId))
+	defer func() { endSpan(span, err) }()
+
 	params := url.Values{}
 	params.Add("tourn_id", strconv.Itoa(tournamentId))
 
-	resp, err := t.authenticatedDo(func() (*http.Response, error) {
-		return t.client.post("/api/download_data.mhtml", "application/x-www-form-urlencoded", params.Encode())
+	resp, err := t.authenticatedDo(ctx, func(ctx context.Context) (*http.Response, error) {
+		return t.client.post(ctx, "/api/download_data.mhtml", "application/x-www-form-urlencoded", params.Encode())
 	})
 	if err != nil {
 		return nil, err
@@ -61,13 +71,17 @@ func (t *TabroomApi) GetTournamentData(tournamentId int) (*TournamentData, error
 	return &tabroomTournamentData, nil
 }
 
-func (t *TabroomApi) GetStudentData(studentId int) (*StudentData, error) {
+// GetStudentData returns a student's details from their chapter edit page.
+func (t *TabroomApi) GetStudentData(ctx context.Context, studentId int) (_ *StudentData, err error) {
+	ctx, span := t.telemetry.startSpan(ctx, "tbapi.GetStudentData", attrStudentID.Int(studentId))
+	defer func() { endSpan(span, err) }()
+
 	params := url.Values{}
 	params.Add("student_id", strconv.Itoa(studentId))
 	params.Add("from", strconv.Itoa(studentId))
 
-	resp, err := t.authenticatedDo(func() (*http.Response, error) {
-		return t.client.get("/user/chapter/student_edit.mhtml?" + params.Encode())
+	resp, err := t.authenticatedDo(ctx, func(ctx context.Context) (*http.Response, error) {
+		return t.client.get(ctx, "/user/chapter/student_edit.mhtml?"+params.Encode())
 	})
 	if err != nil {
 		return nil, err
